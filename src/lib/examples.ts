@@ -221,7 +221,7 @@ alice.is_minor()`
     code: `# An example of what one can do with TypR's type system
 
 # Type definition
-type Point <- {
+type Point <- list {
 	x: int,
 	y: int
 };
@@ -233,8 +233,7 @@ let new_point <- fn(x: int, y: int): Point {
 
 # print function
 let print <- fn(p: Point): Empty {
-  cat("Point<", p$x, ",", p$y, ">", sep="");
-  invisible(p);
+  cat("Point<", p$x, ",", p$y, ">", sep="")
 };
 
 
