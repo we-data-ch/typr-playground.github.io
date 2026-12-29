@@ -2,9 +2,15 @@
 
 Ce document décrit le contrat entre le playground et un site tiers — en
 pratique la documentation officielle, [typr.github.io](https://github.com/we-data-ch/typr.github.io).
-L'implémentation de référence est `src/lib/share.ts` et `src/lib/embed.ts` :
+L'implémentation de référence est `src/lib/share.ts`, `src/lib/fragment.ts`,
+`src/lib/codec.ts`, `src/lib/remote-examples.ts` et `src/lib/embed.ts` :
 la doc ne partage aucun code avec le playground, elle se contente de produire
 des liens (ou des messages) conformes à ce qui suit.
+
+Deux protocoles coexistent : le **fragment** d'URL (section 2 — le format
+privilégié, produit par le bouton *Share* et la galerie d'exemples) et la
+**query string** historique (section 1 — toujours décodée à l'identique, mais
+réservée aux liens existants et à l'`<iframe>`).
 
 URL publique du playground :
 
@@ -17,7 +23,7 @@ https://we-data-ch.github.io/typr-playground.github.io/
 | Paramètre | Valeur | Effet |
 | --- | --- | --- |
 | `src` | `encodeURIComponent(code)` | Charge le code dans l'éditeur. Format le plus simple à générer. |
-| `code` | `base64url(utf8(code))` | Idem, mais compact. Prioritaire sur `src`. C'est ce que produit le bouton *Share*. |
+| `code` | `base64url(utf8(code))` | Idem, mais compact. Prioritaire sur `src`. Format historique du bouton *Share* (désormais `#code=`, section 2). |
 | `run` | `1` | Compile et exécute dès que le compilateur et WebR sont prêts. |
 | `theme` | `dark` \| `light` | Force le thème pour cette visite, sans écraser la préférence enregistrée du visiteur. |
 | `embed` | `1` | Chrome réduit (pas de menu *Examples*, bouton « Playground » vers la version plein écran). Pour les `<iframe>`. |
@@ -30,7 +36,7 @@ code à charger : contrairement à `code`/`src`, ils sont mis à jour en continu
 `replaceGraphFocus`/`pushCodeView`) au fil de la navigation dans le graphe, pour
 que Précédent/Suivant du navigateur fonctionnent nativement.
 
-Depuis ` ```typr graph ` (section 2 ci-dessous, we-data-ch/typr.github.io), ce
+Depuis ` ```typr graph ` (section 3 ci-dessous, we-data-ch/typr.github.io), ce
 sont aussi des mots-clés de fence : `graph` produit un lien `?code=...&view=graph`
 plutôt que le lien habituel, et `graph focus=<nom>` y ajoute `&focus=val:<nom>`
 (ou `&focus=<BlockKey complète>` si `<nom>` contient déjà un `:`).
@@ -60,9 +66,59 @@ function encodeCode(code: string): string {
 ```
 
 Limite pratique : ~8 000 caractères d'URL. Au-delà, passer par l'`<iframe>`
-(section 3).
+(section 4).
 
-## 2. Bouton « Playground » sur les blocs de code Docusaurus
+## 2. Protocole fragment — `#code=` / `#example=` (format privilégié)
+
+Introduit par la spec `LOCAL/Agent Spec — Playground.md` (tâches P1–P5) : les
+liens profonds passent désormais par le **fragment** d'URL (*hash*), pas la
+query string. Même statut que la section 1 : contrat partagé avec
+typr.github.io, toute modification se synchronise des deux côtés.
+
+| Fragment | Effet |
+| --- | --- |
+| `#example=<id>` | Charge l'exemple `<id>` de la galerie (voir ci-dessous) ; titre et description affichés dans un bandeau. |
+| `#code=<payload>` | Décode le code dans l'éditeur — c'est ce que produit le bouton *Share*. |
+| suffixe `+autorun` / `+noautorun` | Autorun **activé par défaut** (compile + exécute dès que WASM et WebR sont prêts) ; `+noautorun` le coupe. |
+
+Après ingestion, le fragment est retiré de la barre d'adresse
+(`history.replaceState(null, '', location.pathname)`) : Précédent ramène à un
+playground sans hash plutôt que de rejouer le lien.
+
+Payload `#code=` : `base64url( gzip( utf8(code) ) )` via l'API native
+`CompressionStream` (repli base64url brut si absente ; le décodage tente gzip
+puis brut). Rejet des payloads > 64 Kio décodés, avec message d'erreur visible.
+Générateur en ~10 lignes (navigateur, ou Node ≥ 18 via `zlib.gzipSync`) :
+
+```ts
+async function encodePayload(code: string): Promise<string> {
+  const bytesU8 = new Uint8Array(new TextEncoder().encode(code));
+  const stream = new Blob([bytesU8]).stream().pipeThrough(new CompressionStream('gzip'));
+  const gzipped = new Uint8Array(await new Response(stream).arrayBuffer());
+  let binary = '';
+  for (const b of gzipped) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+```
+
+Exemples distants : base
+`https://raw.githubusercontent.com/we-data-ch/typr.github.io/main/static/examples`
+(CORS ouvert, toujours frais) ; `${base}/manifest.json` (liste `{ id, title,
+description, typr_version }`) puis `${base}/src/<id>.typr`. Id inconnu →
+« Unknown example <id> » ; échec réseau → « Could not load example
+(network/CORS) » — éditeur vide et message visible dans les deux cas, jamais
+d'écran blanc.
+
+Implémentations de référence : `src/lib/fragment.ts` (routeur, flags, retrait du
+hash), `src/lib/codec.ts` (payload + presse-papiers), `src/lib/remote-examples.ts`
+(galerie), `src/hooks/usePlayground.ts` (ingestion au démarrage et à chaque
+`hashchange`, autorun mis en file tant que les runtimes bootent, mesure loggée
+du temps jusqu'au premier affichage). Tests du contrat : `tests/fragment.spec.ts`
+(`npm test`).
+
+## 3. Bouton « Playground » sur les blocs de code Docusaurus
+
+
 
 **Implémenté** dans we-data-ch/typr.github.io. Cette section décrit ce qui y
 tourne ; elle n'a plus valeur de recette à appliquer, mais de carte à lire quand
@@ -154,7 +210,7 @@ lignes — pas la metastring — et `@theme/CodeBlock/Buttons` ne reçoit qu'un
 `CodeBlock/Content/Element` : il la republie dans un contexte local
 (`src/playground/meta.tsx`) que le bouton consomme.
 
-## 3. Playground embarqué en `<iframe>`
+## 4. Playground embarqué en `<iframe>`
 
 Pour exécuter sans quitter la page de documentation :
 
@@ -189,5 +245,5 @@ Attendre `ready` est nécessaire : un message envoyé avant le montage de l'ifra
 est perdu. Le playground n'accepte que ces messages et ne lit rien chez l'hôte.
 
 Le premier chargement embarqué reste lourd (WebR télécharge son runtime R) :
-prévoir l'iframe pour quelques exemples clés, et le lien de la section 2 pour
+prévoir l'iframe pour quelques exemples clés, et le lien de la section 3 pour
 tous les autres blocs.

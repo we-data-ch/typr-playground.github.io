@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Header } from './components/Header';
 import { Editor } from './components/Editor';
 import { Output, StatusBar } from './components/Output';
@@ -27,9 +27,11 @@ function App() {
     typrReady,
     webRStatus,
     embed,
+    loadedExample,
     setCode,
     run,
     share,
+    shareFeedback,
     isReady,
   } = usePlayground();
 
@@ -101,11 +103,18 @@ function App() {
   const isRunning = status === 'compiling' || status === 'running';
 
   // En mode embarqué, le lien « plein écran » doit transporter le code courant :
-  // le visiteur a pu l'éditer dans l'iframe avant de cliquer.
-  const fullPlaygroundUrl = useMemo(
-    () => (embed ? buildShareUrl(code) : null),
-    [embed, code],
-  );
+  // le visiteur a pu l'éditer dans l'iframe avant de cliquer. L'encodage (gzip,
+  // contrat fragment) est asynchrone — on recalcule à chaque édition, au pire le
+  // lien a quelques millisecondes de retard sur la frappe.
+  const [fullPlaygroundUrl, setFullPlaygroundUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!embed) return;
+    let cancelled = false;
+    void buildShareUrl(code).then((url) => {
+      if (!cancelled) setFullPlaygroundUrl(url);
+    });
+    return () => { cancelled = true; };
+  }, [embed, code]);
 
   return (
     <div className={embed ? 'app app-embed' : 'app'}>
@@ -119,7 +128,19 @@ function App() {
         isReady={isReady}
         embed={embed}
         fullPlaygroundUrl={fullPlaygroundUrl}
+        shareFeedback={shareFeedback}
       />
+
+      {/* P2 : titre + description de l'exemple distant `#example=`, affichés
+          tant que l'exemple reste chargé. Masqué en embed (chrome réduit, le
+          bandeau casserait les iframes de la doc). */}
+      {loadedExample && !embed && (
+        <ExampleBanner
+          key={`${loadedExample.title}￨${loadedExample.description}`}
+          title={loadedExample.title}
+          description={loadedExample.description}
+        />
+      )}
 
       <main className="main">
         <section className="editor-panel">
@@ -267,6 +288,27 @@ function DiffPane({ diffState, focus, selectedKey, onSelectKey, onEnter, onReset
           diff={diffState.diff}
         />
       </div>
+    </div>
+  );
+}
+
+/** Bandeau d'exemple distant (§2.2) : métadonnées + fermeture manuelle. */
+function ExampleBanner({ title, description }: { title: string; description: string }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div className="example-banner" role="status">
+      <div className="example-banner-text">
+        <span className="example-banner-title">{title}</span>
+        {description && <span className="example-banner-description">{description}</span>}
+      </div>
+      <button
+        className="example-banner-close"
+        onClick={() => setDismissed(true)}
+        aria-label="Dismiss example banner"
+      >
+        ×
+      </button>
     </div>
   );
 }

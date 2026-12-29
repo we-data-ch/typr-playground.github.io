@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Moon, Sun, ChevronDown, Share2, Github, ExternalLink } from 'lucide-react';
+import { Play, Moon, Sun, ChevronDown, Share2, Github, ExternalLink, Check, CircleAlert } from 'lucide-react';
 import { examples, type Example } from '../lib/examples';
+import type { ShareFeedback } from '../hooks/usePlayground';
 
 interface HeaderProps {
   theme: 'light' | 'dark';
@@ -14,7 +15,15 @@ interface HeaderProps {
   embed?: boolean;
   /** Lien vers le playground plein écran, avec le code courant. */
   fullPlaygroundUrl?: string | null;
+  /** Feedback du bouton Share (P3) : icône + infobulle ~2 s après le clic. */
+  shareFeedback?: ShareFeedback | null;
 }
+
+const SHARE_FEEDBACK_TITLES: Record<ShareFeedback, string> = {
+  copied: 'Link copied to clipboard!',
+  failed: 'Copy failed — clipboard unavailable',
+  'too-large': 'Code too large to share (> 64 KB)',
+};
 
 export function Header({
   theme,
@@ -26,6 +35,7 @@ export function Header({
   isReady,
   embed = false,
   fullPlaygroundUrl = null,
+  shareFeedback = null,
 }: HeaderProps) {
   const [showExamples, setShowExamples] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
@@ -134,11 +144,13 @@ export function Header({
         ) : (
           <>
             <button
-              className="btn-icon"
+              className={`btn-icon ${shareFeedback ? `btn-icon-${shareFeedback}` : ''}`}
               onClick={onShare}
-              title="Share code"
+              title={shareFeedback ? SHARE_FEEDBACK_TITLES[shareFeedback] : 'Share code'}
             >
-              <Share2 size={18} />
+              {shareFeedback === null && <Share2 size={18} />}
+              {shareFeedback === 'copied' && <Check size={18} />}
+              {(shareFeedback === 'failed' || shareFeedback === 'too-large') && <CircleAlert size={18} />}
             </button>
 
             <a

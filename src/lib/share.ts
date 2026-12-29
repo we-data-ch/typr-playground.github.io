@@ -2,10 +2,21 @@
 //
 // C'est ce module qui fait autorité sur le format : la doc (typr.github.io) se
 // contente de produire des liens conformes, elle ne partage aucun code avec le
-// playground. Deux paramètres acceptés pour le code source :
+// playground.
+//
+// DEUX PROTOCOLES COEXISTENT (le nouveau est additif, l'ancien reste décodé) :
+//
+// 1) Fragment, AGENT SPEC §2 — le format produit par le bouton Share et par la
+//    galerie d'exemples du site (voir `fragment.ts` / `codec.ts`) :
+//
+//      #example=<id>[+autorun|+noautorun]      exemple distant (EXAMPLES_BASE)
+//      #code=<base64url(gzip(utf8))>[+flag]    code embarqué, compact
+//
+// 2) Query string, historique — les liens produits avant l'introduction du
+//    fragment continuent de fonctionner, décodés tels quels :
 //
 //   ?src=<encodeURIComponent(code)>   texte brut, trivial à générer, lisible
-//   ?code=<base64url(utf8(code))>     compact, utilisé par le bouton Share
+//   ?code=<base64url(utf8(code))>     compact, non compressé
 //
 // `code` gagne si les deux sont présents. Paramètres complémentaires :
 //
@@ -22,6 +33,8 @@
 // Ces deux-là sont gérés séparément de `code`/`theme`/`embed` par `pushGraphFocus`/
 // `pushCodeView` (ci-dessous) : ils changent à chaque navigation dans le graphe, via
 // `history.pushState`, sans reconstruire l'URL de partage au complet.
+
+import { encodePayload, MAX_DECODED_BYTES } from './codec';
 
 export type SharedTheme = 'light' | 'dark';
 export type SharedView = 'code' | 'graph';
@@ -147,7 +160,41 @@ export interface ShareOptions {
   baseUrl?: string;
 }
 
-export function buildShareUrl(code: string, options: ShareOptions = {}): string {
+export interface FragmentShareOptions {
+  autorun?: boolean;
+  /** Base publique du playground ; par défaut, la page courante sans query ni hash. */
+  baseUrl?: string;
+}
+
+/**
+ * Lien de partage au contrat fragment (AGENT SPEC §2.1/§2.3) :
+ * `<base>#code=<base64url(gzip(utf8(code)))>`, suffixe `+noautorun` si demandé
+ * (autorun est activé par défaut, donc `+autorun` n'est jamais émis). Asynchrone
+ * à cause de `CompressionStream`. Renvoie `null` au-delà de 64 Kio de code :
+ * mieux vaut refuser que produire un lien que le décodeur rejettera.
+ */
+export async function buildShareUrl(
+  code: string,
+  options: FragmentShareOptions = {},
+): Promise<string | null> {
+  if (new TextEncoder().encode(code).length > MAX_DECODED_BYTES) return null;
+
+  const payload = await encodePayload(code);
+  const base =
+    options.baseUrl ??
+    `${window.location.origin}${window.location.pathname}`;
+
+  const flag = options.autorun === false ? '+noautorun' : '';
+  return `${base}#code=${payload}${flag}`;
+}
+
+/**
+ * Ancien format `?code=` (query string) : conservé uniquement pour produire des
+ * liens embarqués `<iframe>` lisibles sans compression — cf. `App.tsx` — et pour
+ * référence dans INTEGRATION.md. Les nouveaux liens doivent passer par
+ * `buildShareUrl` (fragment).
+ */
+export function buildLegacyQueryUrl(code: string, options: ShareOptions = {}): string {
   const base =
     options.baseUrl ??
     `${window.location.origin}${import.meta.env.BASE_URL || window.location.pathname}`;

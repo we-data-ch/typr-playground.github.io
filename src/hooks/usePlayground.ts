@@ -3,10 +3,16 @@ import { initTypR, compileTypR } from '../lib/typr-wasm';
 import { initWebR, runR, type WebRStatus } from '../lib/webr';
 import { defaultCode } from '../lib/examples';
 import { readSharedParams, buildShareUrl } from '../lib/share';
+import { parseFragment, stripFragment } from '../lib/fragment';
+import { decodePayload, copyToClipboard } from '../lib/codec';
+import { fetchExample, UnknownExampleError, type ExampleMeta } from '../lib/remote-examples';
 import { onHostMessage, postToHost, READY, RESULT } from '../lib/embed';
 
 export type { WebRStatus };
 export type PlaygroundStatus = 'idle' | 'compiling' | 'running' | 'error';
+
+/** Feedback du bouton Share : affiché ~2 s par le Header. */
+export type ShareFeedback = 'copied' | 'failed' | 'too-large';
 
 export interface PlaygroundState {
   code: string;
@@ -16,7 +22,12 @@ export interface PlaygroundState {
   status: PlaygroundStatus;
   typrReady: boolean;
   webRStatus: WebRStatus;
+  /** Métadonnées de l'exemple distant chargé via `#example=` (bandeau, P2). */
+  loadedExample: Pick<ExampleMeta, 'title' | 'description'> | null;
 }
+
+/** « Copié ! » reste affiché ce délai avant de revenir à l'icône de partage. */
+const SHARE_FEEDBACK_MS = 2000;
 
 export function usePlayground() {
   // Les paramètres d'URL sont lus avant le premier rendu : sinon un lien venant
@@ -31,10 +42,33 @@ export function usePlayground() {
     status: 'idle',
     typrReady: false,
     webRStatus: 'idle',
+    loadedExample: null,
   });
 
+  const [shareFeedback, setShareFeedback] = useState<ShareFeedback | null>(null);
+  const shareFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const runIdRef = useRef(0);
-  const pendingAutorunRef = useRef(sharedParams.autorun && sharedParams.code !== null);
+  // Course hashchange : un `#example=` lent ne doit pas écraser un chargement
+  // plus récent (l'utilisateur a édité le hash entre-temps).
+  const ingestSeqRef = useRef(0);
+  // P4 : temps écoulé entre le début de l'ingestion (`#example=`/`#code=`, ou
+  // `?run=1` historique) et le premier affichage produit — loggé une fois.
+  // Initialisé par effet : `performance.now()` est impur, interdit en render.
+  const timingRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (sharedParams.autorun && sharedParams.code !== null) {
+      timingRef.current = performance.now();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Autorun en attente, matérialisé par un objet (identité neuve à chaque
+  // ingestion) : l'effet ci-dessous se re-déclenche ainsi même quand le lien
+  // charge exactement le même code que celui déjà dans l'éditeur.
+  const [queuedRun, setQueuedRun] = useState<{ code: string } | null>(() =>
+    sharedParams.autorun && sharedParams.code !== null ? { code: sharedParams.code } : null,
+  );
 
   // Initialize TypR WASM
   useEffect(() => {
@@ -58,7 +92,9 @@ export function usePlayground() {
   }, []);
 
   const setCode = useCallback((code: string) => {
-    setState(s => ({ ...s, code, error: null, warnings: null }));
+    // Édition manuelle (Monaco, exemple local du menu) : le bandeau d'exemple
+    // distant ne décrit plus le contenu de l'éditeur.
+    setState(s => ({ ...s, code, error: null, warnings: null, loadedExample: null }));
   }, []);
 
   const run = useCallback(async () => {
@@ -88,6 +124,7 @@ export function usePlayground() {
         error: compileErrors,
         warnings: null,
       }));
+      logTimeToFirstOutput(timingRef);
       postToHost({ type: RESULT, output: '', error: compileErrors, warnings: null });
       return;
     }
@@ -116,6 +153,7 @@ export function usePlayground() {
       }));
     }
 
+    logTimeToFirstOutput(timingRef);
     postToHost({
       type: RESULT,
       output: result.error ? '' : result.output,
@@ -128,27 +166,104 @@ export function usePlayground() {
     // TODO: Implement code formatting
   }, []);
 
-  const share = useCallback(() => {
-    navigator.clipboard.writeText(buildShareUrl(state.code));
-  }, [state.code]);
+  const flashShareFeedback = useCallback((feedback: ShareFeedback) => {
+    if (shareFeedbackTimer.current) clearTimeout(shareFeedbackTimer.current);
+    setShareFeedback(feedback);
+    shareFeedbackTimer.current = setTimeout(() => setShareFeedback(null), SHARE_FEEDBACK_MS);
+  }, []);
+
+  // P3 : lien `#code=` au contrat fragment (gzip + base64url), copié via
+  // navigator.clipboard avec repli legacy (codec.ts). Au-delà de 64 Kio de code,
+  // on refuse plutôt que d'émettre un lien que le décodeur rejetterait.
+  const share = useCallback(async () => {
+    const url = await buildShareUrl(state.code);
+    if (url === null) {
+      flashShareFeedback('too-large');
+      return;
+    }
+    flashShareFeedback((await copyToClipboard(url)) ? 'copied' : 'failed');
+  }, [state.code, flashShareFeedback]);
 
   const isReady = state.typrReady && state.webRStatus === 'ready';
 
-  // `?run=1` : la documentation peut demander un lancement automatique, une fois
-  // seulement, quand les deux runtimes ont fini de charger. Le déclenchement
-  // passe par une microtâche pour ne pas relancer un rendu depuis l'effet.
+  // ---------------------------------------------------------------------------
+  // Ingestion par fragment URL (AGENT SPEC §2, P1/P2/P4)
+  // ---------------------------------------------------------------------------
+
   useEffect(() => {
-    if (!pendingAutorunRef.current || !isReady) return;
-    pendingAutorunRef.current = false;
+    const ingest = async () => {
+      const route = parseFragment(window.location.hash);
+      if (route === null) return; // ancre quelconque : on n'y touche pas.
+
+      // §2.1 : le fragment est consommé ici, puis retiré de la barre d'adresse
+      // et de l'historique — Précédent ramène à un playground sans hash au lieu
+      // de rejouer le lien.
+      stripFragment();
+
+      const seq = ++ingestSeqRef.current;
+      timingRef.current = performance.now();
+
+      const fail = (message: string) => {
+        // État d'erreur propre, jamais d'écran blanc (§2.1) : éditeur vide +
+        // message dans le panneau de sortie.
+        setState(s => ({ ...s, code: '', output: '', error: message, warnings: null, loadedExample: null }));
+      };
+
+      if (route.kind === 'code') {
+        try {
+          const code = await decodePayload(route.value);
+          if (seq !== ingestSeqRef.current) return;
+          setState(s => ({ ...s, code, output: '', error: null, warnings: null, loadedExample: null }));
+          if (route.autorun) setQueuedRun({ code });
+        } catch (e) {
+          if (seq !== ingestSeqRef.current) return;
+          fail(e instanceof Error ? e.message : 'This share link is corrupted or truncated');
+        }
+        return;
+      }
+
+      // `#example=<id>` : manifeste + source distants (§2.2).
+      try {
+        const { meta, code } = await fetchExample(route.value);
+        if (seq !== ingestSeqRef.current) return;
+        setState(s => ({
+          ...s,
+          code,
+          output: '',
+          error: null,
+          warnings: null,
+          loadedExample: { title: meta.title, description: meta.description },
+        }));
+        if (route.autorun) setQueuedRun({ code });
+      } catch (e) {
+        if (seq !== ingestSeqRef.current) return;
+        fail(e instanceof UnknownExampleError ? e.message : 'Could not load example (network/CORS)');
+      }
+    };
+
+    // Au démarrage ET à chaque hashchange (§2.1) : l'utilisateur peut éditer le
+    // hash à la main dans la page ouverte, le chargement se redéclenche.
+    void ingest();
+    window.addEventListener('hashchange', ingest);
+    return () => window.removeEventListener('hashchange', ingest);
+  }, []);
+
+  // P4 : lancement automatique. `run` capture `state.code` — on n'autorise le
+  // déclenchement que quand l'éditeur contient bien le code ingéré, pour ne
+  // jamais compiler un état périmé.
+  useEffect(() => {
+    if (queuedRun === null || !isReady || state.code !== queuedRun.code) return;
+    setQueuedRun(null);
+    // Microtâche : ne pas relancer un rendu depuis l'effet.
     queueMicrotask(() => { void run(); });
-  }, [isReady, run]);
+  }, [queuedRun, isReady, state.code, run]);
 
   // Intégration en <iframe> : la page hôte peut pousser du code sans passer par
   // l'URL, ce qui lève la limite de longueur.
   useEffect(() => {
     const stop = onHostMessage(({ code, run: shouldRun }) => {
-      setState(s => ({ ...s, code, error: null, warnings: null }));
-      if (shouldRun) pendingAutorunRef.current = true;
+      setState(s => ({ ...s, code, error: null, warnings: null, loadedExample: null }));
+      if (shouldRun) setQueuedRun({ code });
     });
     postToHost({ type: READY });
     return stop;
@@ -162,7 +277,16 @@ export function usePlayground() {
     run,
     format,
     share,
+    shareFeedback,
     isReady,
     isLoading: !state.typrReady || state.webRStatus === 'loading',
   };
+}
+
+/** P4 : log une seule fois le temps ingestion → premier affichage. */
+function logTimeToFirstOutput(timingRef: React.RefObject<number | null>): void {
+  if (timingRef.current === null) return;
+  const elapsed = Math.round(performance.now() - timingRef.current);
+  timingRef.current = null;
+  console.info(`[typr-playground] time to first output: ${elapsed} ms`);
 }
