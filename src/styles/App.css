@@ -410,3 +410,75 @@
 a.btn {
   text-decoration: none;
 }
+
+/* ---------------------------------------------------------------------------
+ * Bandeau d'exemple distant (`#example=<id>`, AGENT SPEC §2.2) : titre +
+ * description affichés tant que l'exemple reste chargé dans l'éditeur.
+ * ------------------------------------------------------------------------- */
+
+.example-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--accent-light);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.example-banner-text {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.example-banner-title {
+  font-weight: 600;
+  color: var(--accent-primary);
+  white-space: nowrap;
+}
+
+.example-banner-description {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.example-banner-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0.125rem 0.375rem;
+  border-radius: 4px;
+}
+
+.example-banner-close:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+@media (max-width: 768px) {
+  .example-banner-description {
+    display: none;
+  }
+}
+
+/* Feedback du bouton Share (P3) : états copie réussie / échouée / trop gros. */
+
+.btn-icon-copied {
+  color: var(--success) !important;
+}
+
+.btn-icon-failed {
+  color: var(--error) !important;
+}
+
+.btn-icon-too-large {
+  color: var(--warning) !important;
+}

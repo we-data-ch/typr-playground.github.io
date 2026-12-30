@@ -1,75 +1,61 @@
-# React + TypeScript + Vite
+# TypR Playground
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Browser playground for [TypR](https://github.com/we-data-ch/typr), a typed superset of R.
+The TypR compiler (compiled to WASM) and the R runtime (WebR) run **entirely client-side** —
+type-check, transpile to R, execute — no server involved.
 
-Currently, two official plugins are available:
+**Live:** https://we-data-ch.github.io/typr-playground.github.io/
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Stack
 
-## React Compiler
+React 19 + TypeScript + Vite · Monaco editor (Shiki highlighting) · `typr-wasm` · WebR ·
+semantic block-graph view (`@xyflow/react` + ELK layout)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Commands
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev       # dev server at http://localhost:5173/typr-playground.github.io/
+npm test          # Playwright suite (contract tests — see below)
+npm run build     # typecheck + production bundle in dist/
+npm run lint
+npm run deploy    # publish dist/ to the gh-pages branch (live site)
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## URL contract (deep links)
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+The playground ingests code and examples through **URL fragments** — this is the binding
+protocol consumed by the documentation site gallery
+([typr.github.io](https://github.com/we-data-ch/typr.github.io)). Changing it requires
+updating both repos in lockstep (see `LOCAL/Agent Spec — Playground.md` and
+`INTEGRATION.md`).
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+| Fragment | Meaning |
+| --- | --- |
+| `#example=<id>` | Load example `<id>` from the docs gallery (title + description shown in a banner) |
+| `#code=<payload>` | Decode `payload = base64url(gzip(utf8(code)))` into the editor (share links) |
+| `+autorun` / `+noautorun` | Optional suffix; **autorun is on by default** (type-check + execute once the runtimes are ready) |
 
-What's next?
+After ingestion the fragment is stripped from the address bar (`history.replaceState`), so
+Back/Forward behave naturally. Unknown example ids, network failures, corrupt or oversized
+(> 64 KB decoded) payloads all produce a visible error state — never a blank screen.
+
+Legacy **query-param** links (`?code=`, `?src=`, `?run=1`, `?theme=`, `?embed=`, `?view=`,
+`?focus=`) keep working for backward compatibility; only new links use the fragment format.
+
+The **Share** button copies a `#code=` link of the current editor content to the clipboard.
+
+## Tests
+
+`npm test` runs the Playwright contract suite (`tests/fragment.spec.ts`): example loading
+(mocked gallery fetch), both error states, `#code=` round-trip, corrupt/oversized payloads,
+a 50-case `decode∘encode` property test, the Share button end-to-end, legacy-link
+compatibility, and a full autorun through real WebR. CI runs it on every PR
+(`.github/workflows/test.yml`).
+
+## Deployment
+
+GitHub Pages serves the `gh-pages` branch. Two ways to publish:
+
+- **Automatic** — push to `main`: `.github/workflows/deploy.yml` builds and deploys.
+- **Manual** — `npm run deploy` from any branch (builds + pushes `dist/` to `gh-pages`).

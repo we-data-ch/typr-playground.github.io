@@ -1,5 +1,6 @@
 import MonacoEditor from '@monaco-editor/react';
 import type { OnMount, BeforeMount } from '@monaco-editor/react';
+import type * as monacoEditor from 'monaco-editor';
 import { useCallback, useEffect, useRef } from 'react';
 import {
   registerTypRLanguage,
@@ -30,8 +31,8 @@ interface EditorProps {
 let languageRegistered = false;
 
 export function Editor({ value, onChange, theme, onRun, onCursorByteOffset, highlightSpan }: EditorProps) {
-  const editorRef = useRef<any>(null);
-  const monacoRef = useRef<any>(null);
+  const editorRef = useRef<monacoEditor.editor.IStandaloneCodeEditor | null>(null);
+  const monacoRef = useRef<typeof monacoEditor | null>(null);
   const decorationsRef = useRef<string[]>([]);
 
   // Refs kept current via an effect (not a direct assignment during render) so Monaco's
