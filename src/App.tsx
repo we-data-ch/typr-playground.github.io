@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import { Header } from './components/Header';
+
+// Mode IDE (T1, D10) : chunk à part, téléchargé uniquement à la première bascule
+// vers l'IDE — la peinture initiale du playground garde son graphe de dépendances.
+const IdeView = lazy(() => import('./ide/IdeView'));
 import { Editor } from './components/Editor';
 import { Output, StatusBar } from './components/Output';
 import { GraphView } from './components/graph/GraphView';
@@ -102,6 +106,11 @@ function App() {
 
   const isRunning = status === 'compiling' || status === 'running';
 
+  // Bascule Playground ⇄ IDE (T1). Le buffer `code` de usePlayground est partagé
+  // avec le script de l'IDE (D7), et les deux vues tournent sur la même session
+  // webR — basculer ne réinitialise rien.
+  const [viewMode, setViewMode] = useState<'playground' | 'ide'>('playground');
+
   // En mode embarqué, le lien « plein écran » doit transporter le code courant :
   // le visiteur a pu l'éditer dans l'iframe avant de cliquer. L'encodage (gzip,
   // contrat fragment) est asynchrone — on recalcule à chaque édition, au pire le
@@ -129,12 +138,14 @@ function App() {
         embed={embed}
         fullPlaygroundUrl={fullPlaygroundUrl}
         shareFeedback={shareFeedback}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
       />
 
       {/* P2 : titre + description de l'exemple distant `#example=`, affichés
           tant que l'exemple reste chargé. Masqué en embed (chrome réduit, le
           bandeau casserait les iframes de la doc). */}
-      {loadedExample && !embed && (
+      {loadedExample && !embed && viewMode === 'playground' && (
         <ExampleBanner
           key={`${loadedExample.title}￨${loadedExample.description}`}
           title={loadedExample.title}
@@ -142,6 +153,19 @@ function App() {
         />
       )}
 
+      {viewMode === 'ide' && !embed ? (
+        <main className="main ide-main">
+          <Suspense fallback={<div className="ide-loading">Loading IDE…</div>}>
+            <IdeView
+              code={code}
+              onCodeChange={setCode}
+              theme={theme}
+              typrReady={typrReady}
+              webRStatus={webRStatus}
+            />
+          </Suspense>
+        </main>
+      ) : (
       <main className="main">
         <section className="editor-panel">
           <div className="panel-header">
@@ -155,6 +179,7 @@ function App() {
               onRun={run}
               onCursorByteOffset={handleCursorByteOffset}
               highlightSpan={highlightSpan}
+              typeCheckReady={typrReady}
             />
           </div>
         </section>
@@ -202,6 +227,7 @@ function App() {
           </div>
         </section>
       </main>
+      )}
 
       <StatusBar
         typrReady={typrReady}

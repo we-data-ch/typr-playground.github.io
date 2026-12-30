@@ -3,7 +3,12 @@ import { Play, Moon, Sun, ChevronDown, Share2, Github, ExternalLink, Check, Circ
 import { examples, type Example } from '../lib/examples';
 import type { ShareFeedback } from '../hooks/usePlayground';
 
+type ViewMode = 'playground' | 'ide';
+
 interface HeaderProps {
+  /** Bascule Playground ⇄ IDE (spec « IDE Mode », T1) — absente en embed. */
+  viewMode?: ViewMode;
+  onChangeViewMode?: (mode: ViewMode) => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onRun: () => void;
@@ -36,6 +41,8 @@ export function Header({
   embed = false,
   fullPlaygroundUrl = null,
   shareFeedback = null,
+  viewMode = 'playground',
+  onChangeViewMode,
 }: HeaderProps) {
   const [showExamples, setShowExamples] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
@@ -77,7 +84,28 @@ export function Header({
       </div>
 
       <div className="header-center">
-        {!embed && (
+        {!embed && onChangeViewMode && (
+          <div className="view-mode-toggle" role="tablist" aria-label="View mode">
+            <button
+              role="tab"
+              aria-selected={viewMode === 'playground'}
+              className={`view-mode-btn ${viewMode === 'playground' ? 'active' : ''}`}
+              onClick={() => onChangeViewMode('playground')}
+            >
+              Playground
+            </button>
+            <button
+              role="tab"
+              aria-selected={viewMode === 'ide'}
+              className={`view-mode-btn ${viewMode === 'ide' ? 'active' : ''}`}
+              onClick={() => onChangeViewMode('ide')}
+            >
+              IDE
+            </button>
+          </div>
+        )}
+
+        {viewMode === 'playground' && !embed && (
           <div className="examples-dropdown" ref={dropdownRef}>
             <button
               className="btn btn-secondary"
@@ -104,6 +132,7 @@ export function Header({
           </div>
         )}
 
+        {viewMode === 'playground' && (
         <button
           className={`btn ${!isReady ? 'btn-loading' : 'btn-primary'}`}
           onClick={onRun}
@@ -127,6 +156,7 @@ export function Header({
             </>
           )}
         </button>
+        )}
       </div>
 
       <div className="header-right">

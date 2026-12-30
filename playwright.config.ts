@@ -16,7 +16,11 @@ export default defineConfig({
   // est déterministe.
   workers: 1,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // Suite lourde (boots réels webR + Monaco par contexte frais, ~24 tests) : une
+  // assertion rate aléatoirement son timeout quand la machine est chargée — la
+  // panne saute d'un test à l'autre (jamais deux fois au même endroit). Une
+  // reprise rend les flakes transparentes; un vrai bug échoue les deux fois.
+  retries: process.env.CI ? 2 : 1,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: `http://localhost:5173${BASE_PATH}`,
