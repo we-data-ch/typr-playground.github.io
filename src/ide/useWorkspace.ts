@@ -3,6 +3,7 @@ import { readVfsFile, writeVfsFile, mkdirRecursiveVfs, deleteVfsRecursive, wipeV
 import { leaveSessionCwd, sessionExists } from '../lib/ide-session';
 import { emptyProject, packageProject, type TemplateKind } from './templates';
 import { COMPILED_RE } from './project-model';
+import type { ProjectPayload } from '../lib/project-payload';
 import { VFS_ROOT_PATH } from '../lib/webr';
 
 export type TabOrigin = 'script' | 'project' | 'vfs';
@@ -223,6 +224,36 @@ export function useWorkspace(
     })().catch(() => onVfsTouched?.());
   }, [onVfsTouched]);
 
+  /**
+   * Lien `#project=` (T11) : charge un projet venant d'un payload validé —
+   * mêmes règles que newProject (état immédiat, main/`open` actif, corvées FS
+   * en arrière-plan), plus le fichier explicitement demandé par le lien.
+   */
+  const importProject = useCallback((payload: ProjectPayload) => {
+    writeTimers.current.forEach((t) => window.clearTimeout(t));
+    writeTimers.current.clear();
+    const mainFile =
+      (payload.open ? payload.files.find((f) => f.path === payload.open) : undefined)
+      ?? payload.files.find((f) => COMPILED_RE.test(f.path) && /(^|\/)main\./.test(f.path))
+      ?? payload.files.find((f) => COMPILED_RE.test(f.path))
+      ?? payload.files[0];
+    setTabs([{ path: mainFile.path, name: mainFile.path.split('/').pop() ?? mainFile.path, content: mainFile.content, origin: 'project' }]);
+    setScriptClosed(true);
+    setProject({ name: payload.name });
+    setProjectFiles(payload.files);
+    setActivePath(mainFile.path);
+    void (async () => {
+      if (sessionExists()) await leaveSessionCwd().catch(() => {});
+      await wipeVfsRoot().catch(() => {});
+      for (const f of payload.files) {
+        const abs = `${VFS_ROOT_PATH}/${payload.name}/${f.path}`;
+        await mkdirRecursiveVfs(abs.slice(0, abs.lastIndexOf('/')));
+        await writeVfsFile(abs, new TextEncoder().encode(f.content));
+      }
+      onVfsTouched?.();
+    })().catch(() => onVfsTouched?.());
+  }, [onVfsTouched]);
+
   /** Ferme le projet (T8) : onglets retirés ET dossier VFS supprimé. */
   const closeProject = useCallback(async () => {
     const name = project?.name;
@@ -289,6 +320,7 @@ export function useWorkspace(
     openScript,
     renameVfsTab,
     handleVfsDelete,
+    importProject,
     vfsPathOf,
     COMPILED_RE,
   };

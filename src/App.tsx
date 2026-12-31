@@ -37,6 +37,8 @@ function App() {
     share,
     shareFeedback,
     isReady,
+    ingestedProject,
+    clearIngestedProject,
   } = usePlayground();
 
   const nav = useGraphNav();
@@ -110,6 +112,14 @@ function App() {
   // avec le script de l'IDE (D7), et les deux vues tournent sur la même session
   // webR — basculer ne réinitialise rien.
   const [viewMode, setViewMode] = useState<'playground' | 'ide'>('playground');
+  // Lien `#project=` (T11) : le basculement vers l'IDE est immédiat dès l'ingestion,
+  // puis verrouillé quand IdeView a consommé le payload (l'utilisateur peut
+  // rebasculer librement ensuite).
+  const effectiveViewMode = ingestedProject ? 'ide' : viewMode;
+  const handleIngested = useCallback(() => {
+    setViewMode('ide');
+    clearIngestedProject();
+  }, [clearIngestedProject]);
 
   // En mode embarqué, le lien « plein écran » doit transporter le code courant :
   // le visiteur a pu l'éditer dans l'iframe avant de cliquer. L'encodage (gzip,
@@ -138,14 +148,14 @@ function App() {
         embed={embed}
         fullPlaygroundUrl={fullPlaygroundUrl}
         shareFeedback={shareFeedback}
-        viewMode={viewMode}
+        viewMode={effectiveViewMode}
         onChangeViewMode={setViewMode}
       />
 
       {/* P2 : titre + description de l'exemple distant `#example=`, affichés
           tant que l'exemple reste chargé. Masqué en embed (chrome réduit, le
           bandeau casserait les iframes de la doc). */}
-      {loadedExample && !embed && viewMode === 'playground' && (
+      {loadedExample && !embed && effectiveViewMode === 'playground' && (
         <ExampleBanner
           key={`${loadedExample.title}￨${loadedExample.description}`}
           title={loadedExample.title}
@@ -153,7 +163,7 @@ function App() {
         />
       )}
 
-      {viewMode === 'ide' && !embed ? (
+      {effectiveViewMode === 'ide' && !embed ? (
         <main className="main ide-main">
           <Suspense fallback={<div className="ide-loading">Loading IDE…</div>}>
             <IdeView
@@ -162,6 +172,8 @@ function App() {
               theme={theme}
               typrReady={typrReady}
               webRStatus={webRStatus}
+              ingestedProject={ingestedProject}
+              onIngested={handleIngested}
             />
           </Suspense>
         </main>

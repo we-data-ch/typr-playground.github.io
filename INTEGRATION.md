@@ -79,6 +79,7 @@ typr.github.io, toute modification se synchronise des deux côtés.
 | --- | --- |
 | `#example=<id>` | Charge l'exemple `<id>` de la galerie (voir ci-dessous) ; titre et description affichés dans un bandeau. |
 | `#code=<payload>` | Décode le code dans l'éditeur — c'est ce que produit le bouton *Share*. |
+| `#project=<payload>` | Projet multi-fichiers en JSON (même codec, 64 Kio, ≤ 50 fichiers) : ouvre le **mode IDE** en projet, arbre de dossiers recréé dans le FS virtuel, `main` (ou `open`) actif. Schéma et générateur : voir `GALLERY.md`. |
 | suffixe `+autorun` / `+noautorun` | Autorun **activé par défaut** (compile + exécute dès que WASM et WebR sont prêts) ; `+noautorun` le coupe. |
 
 Après ingestion, le fragment est retiré de la barre d'adresse

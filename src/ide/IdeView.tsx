@@ -21,6 +21,10 @@ interface IdeViewProps {
   theme: 'light' | 'dark';
   typrReady: boolean;
   webRStatus: WebRStatus;
+  /** Lien `#project=` (T11) : projet multi-fichiers à charger, posé par l'ingestion fragment. */
+  ingestedProject: import('../lib/project-payload').ProjectPayload | null;
+  /** Appelé une fois le payload chargé : verrouille la vue IDE côté App. */
+  onIngested: () => void;
 }
 
 type RunPhase = 'idle' | 'compiling' | 'running' | 'resetting';
@@ -50,7 +54,7 @@ function useIsNarrow(): boolean {
  * verticalement sur téléphone. T7 : workspace unifié (script + projet + fichiers
  * VFS), Run file / Run project distincts, Reset « tout », panneaux auto-frais.
  */
-export default function IdeView({ code, onCodeChange, theme, typrReady, webRStatus }: IdeViewProps) {
+export default function IdeView({ code, onCodeChange, theme, typrReady, webRStatus, ingestedProject, onIngested }: IdeViewProps) {
   const [entries, setEntries] = useState<ConsoleEntry[]>([]);
   const [phase, setPhase] = useState<RunPhase>('idle');
   // Incrémenté après chaque action susceptible de toucher le VFS ou le globalenv :
@@ -65,6 +69,33 @@ export default function IdeView({ code, onCodeChange, theme, typrReady, webRStat
   const ws = useWorkspace(code, onCodeChange, () => setRefreshKey((k) => k + 1));
   const busy = phase !== 'idle';
   const isReady = typrReady && webRStatus === 'ready';
+
+  // Ingestion d'un lien `#project=` (T11) : chargement via timeout 0 (l'effet ne
+  // fait QUE planifier — les setState partent de la callback, règle react-hooks),
+  // puis autorun en file tant que les runtimes bootent, à la P4.
+  const [projectRunQueued, setProjectRunQueued] = useState(false);
+  // Callbacks « dernière version » : l'effet d'ingestion ne doit se déclencher qu'à
+  // l'arrivée d'un payload, jamais parce que ws/onIngested changent d'identité.
+  const latestRef = useRef({ importProject: ws.importProject, onIngested });
+  useEffect(() => {
+    latestRef.current = { importProject: ws.importProject, onIngested };
+  });
+  useEffect(() => {
+    if (!ingestedProject) return;
+    const timer = window.setTimeout(() => {
+      const payload = ingestedProject;
+      ws.importProject(payload);
+      appendEntry(setEntries, {
+        kind: 'info',
+        status: 'note',
+        output: `Loaded project link ${payload.name}/ (${payload.files.length} file${payload.files.length > 1 ? 's' : ''}).`,
+      });
+      setProjectRunQueued(payload.autorun);
+      latestRef.current.onIngested();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ingestedProject]);
 
   /** Garde commune aux runs ; renvoie false en loggant pourquoi. */
   const guardReady = useCallback((): boolean => {
@@ -160,6 +191,13 @@ export default function IdeView({ code, onCodeChange, theme, typrReady, webRStat
     setRefreshKey((k) => k + 1);
     setPhase('idle');
   }, [busy, ws]);
+
+  // Autorun du lien projet : attend WASM + webR, comme l'autorun du playground.
+  useEffect(() => {
+    if (!projectRunQueued || !isReady || !ws.project) return;
+    setProjectRunQueued(false);
+    queueMicrotask(() => { void runProject(); });
+  }, [projectRunQueued, isReady, ws.project, runProject]);
 
   const chip = WEBR_CHIP[webRStatus];
   const activeRun = ws.project ? runProject : runFile; // Ctrl+Enter suit le contexte

@@ -6,6 +6,8 @@
 //
 //   #example=<id>[+autorun|+noautorun]   exemple distant (EXAMPLES_BASE, §2.2)
 //   #code=<payload>[+autorun|+noautorun] code embarqué dans le lien (§2.3)
+//   #project=<payload>[+autorun|+noautorun] projet multi-fichiers en JSON (T11) —
+//                                          extension additive : ouvre le mode IDE
 //
 // Autorun est ACTIVÉ par défaut ; `+noautorun` le coupe, `+autorun` l'explicite.
 // Après ingestion réussie, le fragment est retiré de la barre d'adresse et de
@@ -16,8 +18,8 @@
 // `stripFragment`) pour rester testable et approuvable en revue.
 
 export interface FragmentRoute {
-  kind: 'example' | 'code';
-  /** Identifiant d'exemple (`#example=`) ou payload `#code=` encore encodé. */
+  kind: 'example' | 'code' | 'project';
+  /** Identifiant d'exemple (`#example=`) ou payload `#code=`/`#project=` encore encodé. */
   value: string;
   /** §2.1 : activé par défaut, sauf suffixe `+noautorun`. */
   autorun: boolean;
@@ -53,6 +55,7 @@ export function parseFragment(hash: string): FragmentRoute | null {
 
   if (key === 'example') return { kind: 'example', value, autorun };
   if (key === 'code') return { kind: 'code', value, autorun };
+  if (key === 'project') return { kind: 'project', value, autorun };
   return null;
 }
 

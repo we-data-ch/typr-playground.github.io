@@ -379,4 +379,75 @@ test.describe('IDE mode (AGENT SPEC §6)', () => {
     await expect(page.locator('.ide-pane-body').first()).toContainText('main.ty', { timeout: 30_000 });
     await expect(page.locator('.ide-pane-body').first()).not.toContainText('main.typr');
   });
+
+  test('T11: #project= link opens the IDE with files, main open, autorun by default', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.goto('./');
+    const hash = await page.evaluate(async () => {
+      const payload = {
+        name: 'gallery.demo',
+        files: [
+          { path: 'main.ty', content: 'print("project link ran");' },
+          { path: 'notes/readme.md', content: '# hi' },
+        ],
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+      let bin = '';
+      for (const b of gz) bin += String.fromCharCode(b);
+      return '#project=' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    });
+
+    await page.goto('./' + hash);
+    // L'IDE s'ouvre directement, projet chargé, main actif (T11).
+    await expect(page.locator('.ide-view')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.ide-project-label')).toHaveText('/gallery.demo/');
+    await expect(page.locator('.ide-tab.active .ide-tab-name')).toHaveText('main.ty');
+    await expect(page.locator('.ide-console')).toContainText('Loaded project link gallery.demo/', { timeout: 30_000 });
+
+    // Autorun par défaut : le projet tourne tout seul une fois webR prêt.
+    await expect(page.locator('.ide-console')).toContainText('project link ran', { timeout: 90_000 });
+    // Synchro VFS : le dossier du projet apparaît dans le panneau Files.
+    await expect(page.locator('.ide-pane-body').first()).toContainText('gallery.demo', { timeout: 30_000 });
+  });
+
+  test('T11: #project= ...+noautorun loads without running', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto('./');
+    const hash = await page.evaluate(async () => {
+      const payload = { files: [{ path: 'main.ty', content: 'print("should not run");' }] };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+      let bin = '';
+      for (const b of gz) bin += String.fromCharCode(b);
+      return '#project=' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '+noautorun';
+    });
+
+    await page.goto('./' + hash);
+    await expect(page.locator('.ide-view')).toBeVisible({ timeout: 30_000 });
+    // Nom absent → fallback « linked.project ».
+    await expect(page.locator('.ide-project-label')).toHaveText('/linked.project/');
+    await expect(page.locator('.ide-console')).toContainText('Loaded project link linked.project/', { timeout: 30_000 });
+    await expect(page.locator('.ide-console')).not.toContainText('should not run');
+  });
+
+  test('T11: corrupt and malformed #project= payloads show friendly errors', async ({ page }) => {
+    await page.goto('./#project=!!!not-base64!!!');
+    await expect(page.locator('.output-error, .ide-console')).toContainText(/corrupted|truncated|not valid JSON/i, { timeout: 30_000 });
+
+    await page.goto('./');
+    const badHash = await page.evaluate(async () => {
+      const bytes = new TextEncoder().encode(JSON.stringify({ nope: true }));
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+      let bin = '';
+      for (const b of gz) bin += String.fromCharCode(b);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    });
+    await page.goto('./#project=' + badHash);
+    await expect(page.locator('.output-error, .ide-console')).toContainText(/no files/i, { timeout: 30_000 });
+  });
 });
+

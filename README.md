@@ -34,6 +34,7 @@ updating both repos in lockstep (see `LOCAL/Agent Spec — Playground.md` and
 | --- | --- |
 | `#example=<id>` | Load example `<id>` from the docs gallery (title + description shown in a banner) |
 | `#code=<payload>` | Decode `payload = base64url(gzip(utf8(code)))` into the editor (share links) |
+| `#project=<payload>` | Multi-file project as `base64url(gzip(utf8(json)))` — recreates the folder tree and opens the **IDE view** (see `GALLERY.md` for the schema and generators) |
 | `+autorun` / `+noautorun` | Optional suffix; **autorun is on by default** (type-check + execute once the runtimes are ready) |
 
 After ingestion the fragment is stripped from the address bar (`history.replaceState`), so
@@ -44,6 +45,12 @@ Legacy **query-param** links (`?code=`, `?src=`, `?run=1`, `?theme=`, `?embed=`,
 `?focus=`) keep working for backward compatibility; only new links use the fragment format.
 
 The **Share** button copies a `#code=` link of the current editor content to the clipboard.
+
+The app also has an **IDE view** (toggle in the header): persistent R session, file
+tabs, Files/Environment panes, a terminal with `typr check/build`, and project mode
+(`typr new`-shaped templates). Gallery maintainers: see **`GALLERY.md`** for how to
+link readers into either view — including multi-file, folder-structured projects via
+`#project=`.
 
 ## Tests
 
