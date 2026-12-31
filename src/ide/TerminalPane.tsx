@@ -18,16 +18,6 @@ interface TermEntry {
   cwd?: string;
 }
 
-export interface ConsoleLikeEntry {
-  id: number;
-  kind: 'run' | 'reset' | 'info';
-  status: 'ok' | 'type-error' | 'r-error' | 'note';
-  output: string;
-  error?: string | null;
-  warnings?: string | null;
-  when: string;
-}
-
 /**
  * Terminal (T7.7) : builtins shell sur le VFS, `typr check/build` sur le WASM,
  * tout le reste évalué comme du R dans la session. Historique ↑/↓.

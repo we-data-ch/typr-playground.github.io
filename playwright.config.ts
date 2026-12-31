@@ -16,7 +16,7 @@ export default defineConfig({
   // est déterministe.
   workers: 1,
   forbidOnly: !!process.env.CI,
-  // Suite lourde (boots réels webR + Monaco par contexte frais, ~24 tests) : une
+  // Suite lourde (boots réels webR + Monaco par contexte frais, ~31 tests) : une
   // assertion rate aléatoirement son timeout quand la machine est chargée — la
   // panne saute d'un test à l'autre (jamais deux fois au même endroit). Une
   // reprise rend les flakes transparentes; un vrai bug échoue les deux fois.

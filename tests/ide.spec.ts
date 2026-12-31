@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 /**
- * Mode IDE (« Agent Spec — IDE Mode.md » §6). Cette graine couvre T1/T3 ;
- * T6 l'étendra (session persistante réelle, reset, panels, projet, mobile).
+ * Mode IDE (« Agent Spec — IDE Mode.md ») : bascule et buffer partagé, session
+ * persistante et resets, panneaux Files/Environment/Terminal, cycle de vie projets
+ * (gabarits, liens `#project=`, exemples galerie multi-fichiers T12).
  */
 
 test.describe('IDE mode (AGENT SPEC §6)', () => {

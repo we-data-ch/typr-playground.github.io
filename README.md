@@ -54,11 +54,14 @@ link readers into either view — including multi-file, folder-structured projec
 
 ## Tests
 
-`npm test` runs the Playwright contract suite (`tests/fragment.spec.ts`): example loading
-(mocked gallery fetch), both error states, `#code=` round-trip, corrupt/oversized payloads,
-a 50-case `decode∘encode` property test, the Share button end-to-end, legacy-link
-compatibility, and a full autorun through real WebR. CI runs it on every PR
-(`.github/workflows/test.yml`).
+`npm test` runs the Playwright suites: the fragment contract (`tests/fragment.spec.ts`:
+example loading with mocked gallery fetch, both error states, `#code=`/`#project=` round-trips,
+corrupt/oversized payloads, a 50-case `decode∘encode` property test, the Share button,
+legacy-link compatibility, real-WebR autorun), and the IDE suite (`tests/ide.spec.ts`:
+toggle and shared buffer, session persistence and reset semantics, panels, project
+lifecycle including `#project=` links and project-aware gallery examples, terminal).
+CI runs both on every PR (`.github/workflows/test.yml`); local runs retry once against
+real-webR boot timing flakes.
 
 ## Deployment
 
