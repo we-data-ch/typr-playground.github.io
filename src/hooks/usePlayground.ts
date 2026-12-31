@@ -5,9 +5,17 @@ import { defaultCode } from '../lib/examples';
 import { readSharedParams, buildShareUrl } from '../lib/share';
 import { parseFragment, stripFragment } from '../lib/fragment';
 import { decodePayload, copyToClipboard } from '../lib/codec';
-import { fetchExample, UnknownExampleError, type ExampleMeta } from '../lib/remote-examples';
+import {
+  fetchExample,
+  fetchProjectExample,
+  UnknownExampleError,
+  MalformedExampleError,
+  MissingExampleFileError,
+  type ExampleMeta,
+} from '../lib/remote-examples';
 import { onHostMessage, postToHost, READY, RESULT } from '../lib/embed';
 import { parseProjectPayload, ProjectPayloadError, type ProjectPayload } from '../lib/project-payload';
+import { EXAMPLES_BASE as EXAMPLES_BASE_FOR_CHECK } from '../lib/remote-examples';
 
 export type { WebRStatus };
 export type PlaygroundStatus = 'idle' | 'compiling' | 'running' | 'error';
@@ -243,8 +251,25 @@ export function usePlayground() {
         return;
       }
 
-      // `#example=<id>` : manifeste + source distants (§2.2).
+      // `#example=<id>` : manifeste + source distants (§2.2). Une entrée de
+      // manifeste de type « project » (T12) bascule le chargement vers l'IDE.
       try {
+        const manifestEntryIsProject = await isGalleryProject(route.value);
+        if (seq !== ingestSeqRef.current) return;
+
+        if (manifestEntryIsProject) {
+          const project = await fetchProjectExample(route.value);
+          if (seq !== ingestSeqRef.current) return;
+          setIngestedProject({
+            name: project.name,
+            files: project.files,
+            open: project.open,
+            autorun: route.autorun,
+            title: project.meta.title,
+          });
+          return;
+        }
+
         const { meta, code } = await fetchExample(route.value);
         if (seq !== ingestSeqRef.current) return;
         setState(s => ({
@@ -258,7 +283,11 @@ export function usePlayground() {
         if (route.autorun) setQueuedRun({ code });
       } catch (e) {
         if (seq !== ingestSeqRef.current) return;
-        fail(e instanceof UnknownExampleError ? e.message : 'Could not load example (network/CORS)');
+        fail(
+          e instanceof UnknownExampleError || e instanceof MalformedExampleError || e instanceof MissingExampleFileError
+            ? e.message
+            : 'Could not load example (network/CORS)',
+        );
       }
     };
 
@@ -306,6 +335,20 @@ export function usePlayground() {
     ingestedProject,
     clearIngestedProject,
   };
+}
+
+/** T12 : l'entrée `<id>` du manifeste décrit-elle un projet ? (id inconnu → false, le chemin mono-fichier lèvera l'erreur attendue). */
+async function isGalleryProject(id: string): Promise<boolean> {
+  try {
+    const manifest = await fetch(`${EXAMPLES_BASE_FOR_CHECK}/manifest.json`);
+    if (!manifest.ok) return false;
+    const data = await manifest.json();
+    if (!Array.isArray(data)) return false;
+    const entry = data.find((e) => e && typeof e === 'object' && (e as { id?: unknown }).id === id);
+    return !!entry && (entry as { type?: unknown }).type === 'project';
+  } catch {
+    return false; // réseau en rade : le chemin mono-fichier produira l'erreur réseau prescrite
+  }
 }
 
 /** P4 : log une seule fois le temps ingestion → premier affichage. */

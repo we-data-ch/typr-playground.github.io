@@ -110,6 +110,14 @@ description, typr_version }`) puis `${base}/src/<id>.typr`. Id inconnu →
 (network/CORS) » — éditeur vide et message visible dans les deux cas, jamais
 d'écran blanc.
 
+**Extension « projet »** (additive, juin 2026) : une entrée du manifeste peut porter
+`type: "project"`, `files: [chemins…]` (1–50) et `open?: string`. Le même lien
+`#example=<id>` télécharge alors chaque fichier à `${base}/src/<id>/<chemin>`
+(un par un, jamais d'archive, chemins préservés) et ouvre le **mode IDE** en
+projet, autorun actif par défaut. Nouveaux états d'erreur visibles :
+`Malformed project example <id>: <raison>` et `Missing file <chemin> in example
+<id>`. Schéma complet, exemple et générateur : `GALLERY.md`.
+
 Implémentations de référence : `src/lib/fragment.ts` (routeur, flags, retrait du
 hash), `src/lib/codec.ts` (payload + presse-papiers), `src/lib/remote-examples.ts`
 (galerie), `src/hooks/usePlayground.ts` (ingestion au démarrage et à chaque

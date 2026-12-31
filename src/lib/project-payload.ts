@@ -26,6 +26,8 @@ export interface ProjectPayload {
   files: ProjectPayloadFile[];
   open?: string;
   autorun: boolean;
+  /** Titre d'affichage (exemples galerie, T12) — absent pour les liens #project=. */
+  title?: string;
 }
 
 const MAX_FILES = 50;

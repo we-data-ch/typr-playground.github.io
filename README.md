@@ -32,7 +32,7 @@ updating both repos in lockstep (see `LOCAL/Agent Spec — Playground.md` and
 
 | Fragment | Meaning |
 | --- | --- |
-| `#example=<id>` | Load example `<id>` from the docs gallery (title + description shown in a banner) |
+| `#example=<id>` | Load example `<id>` from the docs gallery (title + description in a banner); entries with `type: "project"` + a `files` list fetch the whole tree and open the **IDE view** instead (`GALLERY.md` §3b) |
 | `#code=<payload>` | Decode `payload = base64url(gzip(utf8(code)))` into the editor (share links) |
 | `#project=<payload>` | Multi-file project as `base64url(gzip(utf8(json)))` — recreates the folder tree and opens the **IDE view** (see `GALLERY.md` for the schema and generators) |
 | `+autorun` / `+noautorun` | Optional suffix; **autorun is on by default** (type-check + execute once the runtimes are ready) |
