@@ -449,5 +449,96 @@ test.describe('IDE mode (AGENT SPEC §6)', () => {
     await page.goto('./#project=' + badHash);
     await expect(page.locator('.output-error, .ide-console')).toContainText(/no files/i, { timeout: 30_000 });
   });
+
+  test('T12: #example=<project-id> loads the tree into the IDE (mocked gallery)', async ({ page }) => {
+    await page.route('**/manifest.json', (route) =>
+      route.fulfill({
+        json: [{
+          id: 'multi.demo', title: 'Multi-file demo', description: 'a project from the gallery',
+          typr_version: '0.7.2', type: 'project', open: undefined,
+          files: ['main.ty', 'mod/util.ty', 'data/values.txt'],
+        }],
+      }),
+    );
+    await page.route('**/src/multi.demo/**', (route) => {
+      const url = route.request().url();
+      const path = url.split('/src/multi.demo/')[1];
+      const bodies: Record<string, string> = {
+        'main.ty': 'print("gallery project loaded");',
+        'mod/util.ty': 'module util { @pub let id <- fn(x: num): num { x }; };',
+        'data/values.txt': '1,2,3',
+      };
+      const body = bodies[path];
+      if (body === undefined) return route.fulfill({ status: 404, body: 'nope' });
+      return route.fulfill({ status: 200, body });
+    });
+    await page.goto('./#example=multi.demo+noautorun');
+
+    // L'IDE s'ouvre : projet importé, main actif, note de chargement avec le titre.
+    await expect(page.locator('.ide-view')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.ide-project-label')).toHaveText('/multi.demo/');
+    await expect(page.locator('.ide-tab.active .ide-tab-name')).toHaveText('main.ty');
+    await expect(page.locator('.ide-console')).toContainText('Loaded example "Multi-file demo"', { timeout: 30_000 });
+
+    // L'arbre complet est synchronisé : dossiers mod/ et data/ visibles côté Files.
+    await expect(page.locator('.ide-pane-body').first()).toContainText('multi.demo', { timeout: 30_000 });
+    await expect(page.locator('.ide-pane-body').first()).toContainText('mod');
+    await expect(page.locator('.ide-pane-body').first()).toContainText('data');
+
+    // Le contenu du main est bien celui de la « galerie ».
+    await expect(page.locator('.ide-view .view-lines')).toContainText('gallery project loaded');
+  });
+
+  test('T12: gallery project with a missing file shows a friendly error', async ({ page }) => {
+    // Un fichier listé n'existe pas côté site.
+    await page.route('**/manifest.json', (route) =>
+      route.fulfill({
+        json: [{
+          id: 'broken.demo', title: 'Broken', description: 'x', typr_version: '0.7.2',
+          type: 'project', files: ['main.ty', 'missing.txt'],
+        }],
+      }),
+    );
+    await page.route('**/src/broken.demo/**', (route) => {
+      const path = route.request().url().split('/src/broken.demo/')[1];
+      if (path === 'missing.txt') return route.fulfill({ status: 404, body: 'nope' });
+      return route.fulfill({ status: 200, body: 'print(1);' });
+    });
+    await page.goto('./#example=broken.demo');
+    await expect(page.locator('.output-error')).toContainText('Missing file missing.txt in example broken.demo', { timeout: 30_000 });
+  });
+
+  test('T12: gallery project with a bad manifest shows a friendly error', async ({ page }) => {
+    // Page FRAÎCHE par cas : le cache de manifeste est module-côté et survit à un
+    // goto « même URL + hash différent » (le document n'y est pas rechargé).
+    await page.route('**/manifest.json', (route) =>
+      route.fulfill({
+        json: [{ id: 'busted', title: 'Busted', description: 'x', typr_version: '0.7.2', type: 'project', files: 'nope' }],
+      }),
+    );
+    await page.goto('./#example=busted');
+    await expect(page.locator('.output-error')).toContainText('Malformed project example busted', { timeout: 30_000 });
+  });
+
+  test('T12: gallery project autoruns through real webR', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.route('**/manifest.json', (route) =>
+      route.fulfill({
+        json: [{
+          id: 'run.demo', title: 'Runnable', description: 'x', typr_version: '0.7.2',
+          type: 'project', files: ['main.ty'],
+        }],
+      }),
+    );
+    await page.route('**/src/run.demo/main.ty', (route) =>
+      route.fulfill({ status: 200, body: 'print("remote project ran");' }),
+    );
+
+    await page.goto('./#example=run.demo'); // autorun par défaut
+    await expect(page.locator('.ide-view')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.ide-console')).toContainText('session auto-reset', { timeout: 90_000 });
+    await expect(page.locator('.ide-console')).toContainText('remote project ran', { timeout: 90_000 });
+  });
 });
+
 

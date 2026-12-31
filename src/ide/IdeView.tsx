@@ -88,7 +88,9 @@ export default function IdeView({ code, onCodeChange, theme, typrReady, webRStat
       appendEntry(setEntries, {
         kind: 'info',
         status: 'note',
-        output: `Loaded project link ${payload.name}/ (${payload.files.length} file${payload.files.length > 1 ? 's' : ''}).`,
+        output: payload.title
+          ? `Loaded example "${payload.title}" (${payload.files.length} file${payload.files.length > 1 ? 's' : ''}).`
+          : `Loaded project link ${payload.name}/ (${payload.files.length} file${payload.files.length > 1 ? 's' : ''}).`,
       });
       setProjectRunQueued(payload.autorun);
       latestRef.current.onIngested();
