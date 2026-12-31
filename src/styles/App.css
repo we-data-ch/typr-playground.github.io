@@ -482,3 +482,48 @@ a.btn {
 .btn-icon-too-large {
   color: var(--warning) !important;
 }
+
+/* Bascule Playground ⇄ IDE (T1) : interrupteur segmenté dans le header. */
+
+.view-mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-right: 8px;
+}
+
+.view-mode-btn {
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border: none;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.view-mode-btn.active {
+  background: var(--accent-primary);
+  color: #fff;
+}
+
+.view-mode-btn:not(.active):hover {
+  background: var(--bg-tertiary);
+}
+
+/* Le mode IDE occupe toute la hauteur du main, sans sa grille deux colonnes. */
+.ide-main {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+.ide-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-muted);
+}

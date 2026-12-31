@@ -171,15 +171,18 @@ export function semanticGraphDiffTypR(
 // Compile multiple files
 export function compileMultipleTypR(
   files: Record<string, string>
-): { rCode: string; errors: string | null } {
+): { rCode: string; errors: string | null; typeWarnings: string | null } {
   if (!wasmModule) {
     throw new Error('TypR compiler not initialized');
   }
   
   try {
     const result = wasmModule.compileMultiple(JSON.stringify(files));
-    return { rCode: result.r_code, errors: null };
+    // Même convention que compileTypR : `has_errors` remonte dans typeWarnings
+    // (l'appelant décide de bloquer ou juste d'avertir) — avant T5 ce champ
+    // était avalé et un projet mal typé exécutait quand même du R.
+    return { rCode: result.r_code, errors: null, typeWarnings: result.has_errors ? result.errors : null };
   } catch (e) {
-    return { rCode: '', errors: String(e) };
+    return { rCode: '', errors: String(e), typeWarnings: null };
   }
 }

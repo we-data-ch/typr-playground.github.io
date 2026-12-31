@@ -7,6 +7,7 @@ import { parseFragment, stripFragment } from '../lib/fragment';
 import { decodePayload, copyToClipboard } from '../lib/codec';
 import { fetchExample, UnknownExampleError, type ExampleMeta } from '../lib/remote-examples';
 import { onHostMessage, postToHost, READY, RESULT } from '../lib/embed';
+import { parseProjectPayload, ProjectPayloadError, type ProjectPayload } from '../lib/project-payload';
 
 export type { WebRStatus };
 export type PlaygroundStatus = 'idle' | 'compiling' | 'running' | 'error';
@@ -46,6 +47,9 @@ export function usePlayground() {
   });
 
   const [shareFeedback, setShareFeedback] = useState<ShareFeedback | null>(null);
+  // Lien `#project=` (T11) : projet multi-fichiers à charger dans le mode IDE.
+  // Posé ici (l'ingestion fragment vit dans ce hook), consommé par IdeView.
+  const [ingestedProject, setIngestedProject] = useState<ProjectPayload | null>(null);
   const shareFeedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const runIdRef = useRef(0);
@@ -222,6 +226,23 @@ export function usePlayground() {
         return;
       }
 
+      // `#project=` (T11) : même codec/limite que `#code=`, validation schéma en plus.
+      if (route.kind === 'project') {
+        try {
+          const text = await decodePayload(route.value);
+          if (seq !== ingestSeqRef.current) return;
+          setIngestedProject(parseProjectPayload(text, route.autorun));
+        } catch (e) {
+          if (seq !== ingestSeqRef.current) return;
+          fail(
+            e instanceof ProjectPayloadError
+              ? e.message
+              : 'This project link is corrupted or truncated',
+          );
+        }
+        return;
+      }
+
       // `#example=<id>` : manifeste + source distants (§2.2).
       try {
         const { meta, code } = await fetchExample(route.value);
@@ -269,6 +290,8 @@ export function usePlayground() {
     return stop;
   }, []);
 
+  const clearIngestedProject = useCallback(() => setIngestedProject(null), []);
+
   return {
     ...state,
     embed: sharedParams.embed,
@@ -280,6 +303,8 @@ export function usePlayground() {
     shareFeedback,
     isReady,
     isLoading: !state.typrReady || state.webRStatus === 'loading',
+    ingestedProject,
+    clearIngestedProject,
   };
 }
 

@@ -9,6 +9,7 @@ import {
   TYPR_DARK_THEME,
 } from '../lib/monaco-typr';
 import { byteOffsetToJsOffset, jsOffsetToByteOffset } from '../lib/graph';
+import { useDiagnostics } from '../hooks/useDiagnostics';
 
 export interface HighlightSpan {
   /** UTF-8 byte offsets, straight from a `Block.span` (spec §9). */
@@ -25,15 +26,24 @@ interface EditorProps {
   onCursorByteOffset?: (offset: number) => void;
   /** A block's span to highlight and reveal — the graph→Monaco half of the sync (§11). */
   highlightSpan?: HighlightSpan | null;
+  /** Identifiant de modèle Monaco : onglets multi-fichiers du mode IDE (historique d'annulation par fichier). */
+  path?: string;
+  /** Active les squiggles de type-check en direct (D12) dès que le WASM est prêt. */
+  typeCheckReady?: boolean;
 }
 
 // Track if language is registered
 let languageRegistered = false;
 
-export function Editor({ value, onChange, theme, onRun, onCursorByteOffset, highlightSpan }: EditorProps) {
+export function Editor({ value, onChange, theme, onRun, onCursorByteOffset, highlightSpan, path, typeCheckReady = false }: EditorProps) {
   const editorRef = useRef<monacoEditor.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof monacoEditor | null>(null);
   const decorationsRef = useRef<string[]>([]);
+
+  // D12 : diagnostics TypR en ligne (soulignés rouges) — le hook existait mais
+  // n'était câblé nulle part ; l'Editor l'héberge désormais pour que Playground
+  // et IDE en profitent tous deux sans duplication.
+  useDiagnostics(value, typeCheckReady, monacoRef, editorRef);
 
   // Refs kept current via an effect (not a direct assignment during render) so Monaco's
   // callbacks — registered once in handleMount, never re-subscribed — always see the latest
@@ -147,6 +157,7 @@ export function Editor({ value, onChange, theme, onRun, onCursorByteOffset, high
       height="100%"
       language={TYPR_LANGUAGE_ID}
       theme={monacoTheme}
+      path={path}
       value={value}
       onChange={handleChange}
       beforeMount={handleBeforeMount}

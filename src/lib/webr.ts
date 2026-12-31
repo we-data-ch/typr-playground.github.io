@@ -38,6 +38,126 @@ export function getWebR(): WebR | null {
   return webR;
 }
 
+// ---------------------------------------------------------------------------
+// Système de fichiers virtuel webR (panneau « Files » du mode IDE, T4).
+// API asynchrone `WebR.FS` (webr ≥ 0.5) — indépendante de toute session/shelter.
+// ---------------------------------------------------------------------------
+
+export interface VfsEntry {
+  /** Chemin absolu dans le VFS, ex. `/home/web_user/data.csv`. */
+  path: string;
+  name: string;
+  kind: 'dir' | 'file';
+  children?: VfsEntry[];
+}
+
+const VFS_ROOT = '/home/web_user';
+const VFS_MAX_DEPTH = 4;
+
+/** Liste récursive (profondeur bornée) d'un dossier du VFS ; dossiers d'abord, puis alphabétique. */
+export async function listVfs(dir: string = VFS_ROOT, depth = 0, maxDepth: number = VFS_MAX_DEPTH): Promise<VfsEntry[]> {
+  const r = webR ?? (await initWebR()); // auto-attend le boot — les appels T7 partent avant la fin du téléchargement
+  const node = await r.FS.lookupPath(dir);
+  if (!node?.isFolder || !node.contents) return [];
+
+  const entries: VfsEntry[] = Object.values(node.contents).map((child) => ({
+    path: `${dir}/${child.name}`,
+    name: child.name,
+    kind: child.isFolder ? 'dir' : 'file',
+  }));
+  entries.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1));
+
+  if (depth >= maxDepth) return entries;
+  for (const entry of entries) {
+    if (entry.kind === 'dir') {
+      entry.children = await listVfs(entry.path, depth + 1, maxDepth).catch(() => undefined);
+    }
+  }
+  return entries;
+}
+
+/** Lit un fichier du VFS (téléchargement côté panneau Files). */
+export async function readVfsFile(path: string): Promise<Uint8Array> {
+  const r = webR ?? (await initWebR()); // auto-attend le boot — les appels T7 partent avant la fin du téléchargement
+  return r.FS.readFile(path);
+}
+
+/** Écrit un fichier dans le VFS (upload vers la racine visible). Crée l'arborescence si besoin. */
+export async function writeVfsFile(path: string, data: Uint8Array): Promise<void> {
+  const r = webR ?? (await initWebR()); // auto-attend le boot — les appels T7 partent avant la fin du téléchargement
+  await r.FS.writeFile(path, data);
+}
+
+export const VFS_ROOT_PATH = VFS_ROOT;
+
+/**
+ * Nettoie un chemin saisi par l'utilisateur (création de fichier/dossier, T9) :
+ * retire les segments vides et `.`, refuse les `..` qui sortiraient de la racine
+ * visible. Toute écriture VFS issue d'un champ libre passe par ici.
+ */
+export function sanitizeRelPath(input: string): string | null {
+  const parts: string[] = [];
+  for (const seg of input.trim().split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (parts.length === 0) return null; // tente de sortir de la racine : refusé
+      parts.pop();
+    } else {
+      parts.push(seg);
+    }
+  }
+  return parts.length ? parts.join('/') : null;
+}
+
+/** mkdir -p : la WebRFS ne crée qu'un niveau à la fois. */
+export async function mkdirRecursiveVfs(path: string): Promise<void> {
+  const r = webR ?? (await initWebR()); // auto-attend le boot — les appels T7 partent avant la fin du téléchargement
+  const parts = path.split('/').filter(Boolean);
+  let current = '';
+  for (const part of parts) {
+    current += `/${part}`;
+    try {
+      await r.FS.mkdir(current);
+    } catch {
+      // Existe déjà (EEXIST) — ignorer suffit en pratique.
+    }
+  }
+}
+
+/** Suppression récursive (T7.3/T7.6) : unlink les fichiers, rmdir les dossiers. */
+export async function deleteVfsRecursive(path: string): Promise<void> {
+  const r = webR ?? (await initWebR()); // auto-attend le boot — les appels T7 partent avant la fin du téléchargement
+  const node = await r.FS.lookupPath(path);
+  if (node?.isFolder && node.contents) {
+    for (const child of Object.values(node.contents)) {
+      await deleteVfsRecursive(`${path}/${child.name}`).catch(() => {});
+    }
+    await r.FS.rmdir(path);
+  } else {
+    await r.FS.unlink(path);
+  }
+}
+
+/** Vide le contenu de la racine visible (Reset « tout » — T7.6), sans la supprimer. */
+export async function wipeVfsRoot(): Promise<void> {
+  const r = webR ?? (await initWebR()); // auto-attend le boot — les appels T7 partent avant la fin du téléchargement
+  // webR annule parfois des appels FS qui suivent de près un purge/recréation de
+  // shelter (« Uncaught Canceled ») : la boucle retente jusqu'à racine réellement
+  // vide au lieu d'échouer en silence (T7.6).
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const node = await r.FS.lookupPath(VFS_ROOT);
+      if (!node?.isFolder || !node.contents) return;
+      const names = Object.keys(node.contents);
+      if (names.length === 0) return;
+      for (const name of names) {
+        await deleteVfsRecursive(`${VFS_ROOT}/${name}`).catch(() => {});
+      }
+    } catch { /* tentative suivante */ }
+    await new Promise((res) => setTimeout(res, 250));
+  }
+}
+
 export function isWebRReady(): boolean {
   return webR !== null;
 }
